@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-export default function App() {
+
 // ==========================================
 // SVG ICON HELPERS (Lucide-style Clean SVGs)
 // ==========================================
@@ -465,25 +465,39 @@ const INITIAL_DOCUMENTS = [
 // ==========================================
 // ELIGIBILITY EVALUATION ENGINE
 // ==========================================
-function evaluateStudent(s) {
+function evaluateStudent(s, config) {
   let missing = [];
-  if (s.porcentajeMaterias < 50) missing.push("Aprobar al menos el 50% de las materias");
-  if (s.promedio < 12) missing.push("Elevar promedio a 12 o más");
-  if (!s.servicioComunitario1) missing.push("Culminar y aprobar Servicio Comunitario Fase I");
-  if (!s.servicioComunitario2) missing.push("Culminar y aprobar Servicio Comunitario Fase II");
-  if (s.universidadOrigen !== 'Universidad Local' && !s.exoneracionAprobada) missing.push("Cargar constancia de exoneración");
+  if (s.porcentajeMaterias < config.minPorcentaje) {
+    missing.push(`Aprobar al menos el ${config.minPorcentaje}% de las materias`);
+  }
+  if (s.promedio < config.minPromedio) {
+    missing.push(`Elevar promedio a ${config.minPromedio} o más`);
+  }
+  if (config.requireServicioComunitario) {
+    if (!s.servicioComunitario1) missing.push("Culminar y aprobar Servicio Comunitario Fase I");
+    if (!s.servicioComunitario2) missing.push("Culminar y aprobar Servicio Comunitario Fase II");
+  }
+  if (config.requireExoneracion && s.universidadOrigen !== 'Universidad Local' && !s.exoneracionAprobada) {
+    missing.push("Cargar constancia de exoneración");
+  }
   const validLocalities = ['Cabimas', 'Ciudad Ojeda', 'Lagunillas', 'Tía Juana', 'Maracaibo'];
-  if (!validLocalities.includes(s.localidad)) missing.push("Verificar residencia dentro de la localidad universitaria");
-  if (s.modalidad !== 'Presencial') missing.push("Confirmar modalidad presencial");
+  if (config.requireLocalidad && !validLocalities.includes(s.localidad)) {
+    missing.push("Verificar residencia dentro de la localidad universitaria");
+  }
+  if (config.requirePresencial && s.modalidad !== 'Presencial') {
+    missing.push("Confirmar modalidad presencial");
+  }
 
-  let status = missing.length === 0 ? 'Elegible' : (s.promedio >= 10 && s.porcentajeMaterias >= 40 ? 'Pendiente' : 'No elegible');
+  let status = missing.length === 0 ? 'Elegible' : (s.promedio >= (config.minPromedio - 2) && s.porcentajeMaterias >= (config.minPorcentaje - 10) ? 'Pendiente' : 'No elegible');
   return { status, missing, passedCount: 7 - missing.length };
 }
 
 // ==========================================
 // MAIN APP COMPONENT
 // ==========================================
+export default function App() {
   const [darkMode, setDarkMode] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState('resumen');
   const [searchQuery, setSearchQuery] = useState('');
@@ -494,18 +508,34 @@ function evaluateStudent(s) {
     localidad: 'Todas',
     modalidad: 'Todas'
   });
-  const [students, setStudents] = useState(INITIAL_STUDENTS);
+  const [students] = useState(INITIAL_STUDENTS);
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   const [activeDrawerStudent, setActiveDrawerStudent] = useState(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [assignedCount, setAssignedCount] = useState(8);
   const [toastMessage, setToastMessage] = useState(null);
 
+  // Real System Configuration State
+  const [systemConfig, setSystemConfig] = useState({
+    minPorcentaje: 50,
+    minPromedio: 12.0,
+    requireServicioComunitario: true,
+    requireExoneracion: true,
+    requireLocalidad: true,
+    requirePresencial: true,
+    periodoActivo: '2026-I (Marzo - Julio)',
+    notificacionesCorreo: true,
+    autoBloqueoNoElegibles: true
+  });
+
   useEffect(() => {
+    const root = document.documentElement;
     if (darkMode) {
-      document.documentElement.classList.add('dark');
+      root.classList.add('dark');
+      root.style.colorScheme = 'dark';
     } else {
-      document.documentElement.classList.remove('dark');
+      root.classList.remove('dark');
+      root.style.colorScheme = 'light';
     }
   }, [darkMode]);
 
@@ -516,10 +546,10 @@ function evaluateStudent(s) {
 
   const evaluatedStudents = useMemo(() => {
     return students.map(s => {
-      const evalRes = evaluateStudent(s);
+      const evalRes = evaluateStudent(s, systemConfig);
       return { ...s, ...evalRes };
     });
-  }, [students]);
+  }, [students, systemConfig]);
 
   const filteredStudents = useMemo(() => {
     return evaluatedStudents.filter(s => {
@@ -546,7 +576,8 @@ function evaluateStudent(s) {
   const uniqueLocalities = useMemo(() => ['Todas', ...new Set(evaluatedStudents.map(s => s.localidad))], [evaluatedStudents]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans flex transition-colors duration-200">
+    <div className={`${darkMode ? 'dark' : ''} ${reducedMotion ? 'motion-reduce' : ''}`}>
+      <div className="min-h-screen overflow-x-hidden bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans flex transition-colors duration-200">
       
       {/* SIDEBAR */}
       <aside className={`fixed inset-y-0 left-0 z-40 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-all duration-300 flex flex-col ${sidebarCollapsed ? 'w-20' : 'w-64'}`}>
@@ -557,7 +588,7 @@ function evaluateStudent(s) {
                 UN
               </div>
               <div>
-                <h1 className="font-bold text-sm tracking-tight leading-tight">UNERMB Pasantías</h1>
+                <h1 className="font-bold text-sm tracking-tight leading-tight">PRÁCTICA-UN</h1>
                 <p className="text-xs text-slate-400 dark:text-slate-500">Coordinación Académica</p>
               </div>
             </div>
@@ -614,8 +645,10 @@ function evaluateStudent(s) {
         </div>
       </aside>
 
-      <div className={`flex-1 flex flex-col transition-all duration-300 ${sidebarCollapsed ? 'md:ml-20' : 'md:ml-64'}`}>
+      {/* MAIN CONTENT WRAPPER */}
+      <div className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${sidebarCollapsed ? 'md:ml-20' : 'md:ml-64'}`}>
         
+        {/* TOP NAVBAR */}
         <header className="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-6 py-3.5 flex items-center justify-between">
           <div className="flex items-center space-x-4 flex-1 max-w-xl">
             <div className="relative w-full">
@@ -655,12 +688,13 @@ function evaluateStudent(s) {
               </div>
               <div className="hidden lg:block text-left">
                 <p className="text-xs font-semibold leading-none">Coordinación</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">Pasantías 2026-I</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">{systemConfig.periodoActivo.split(' ')[0]}</p>
               </div>
             </div>
           </div>
         </header>
 
+        {/* TOAST NOTIFICATION */}
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl flex items-center space-x-3 border border-slate-800 animate-bounce">
             <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
@@ -670,8 +704,10 @@ function evaluateStudent(s) {
           </div>
         )}
 
+        {/* CONTENT AREA */}
         <main className="flex-1 p-6 space-y-6 max-w-7xl mx-auto w-full">
           
+          {/* TITLE & QUICK FILTERS */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
@@ -697,9 +733,9 @@ function evaluateStudent(s) {
                 <select 
                   value={filters.carrera} 
                   onChange={(e) => setFilters({...filters, carrera: e.target.value})}
-                  className="bg-transparent font-semibold text-indigo-600 dark:text-indigo-400 focus:outline-none cursor-pointer"
+                  className="bg-transparent dark:bg-slate-900 font-semibold text-indigo-600 dark:text-indigo-400 focus:outline-none cursor-pointer"
                 >
-                  {uniqueCareers.map(c => <option key={c} value={c}>{c}</option>)}
+                  {uniqueCareers.map(c => <option key={c} value={c} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">{c}</option>)}
                 </select>
               </div>
 
@@ -708,12 +744,12 @@ function evaluateStudent(s) {
                 <select 
                   value={filters.estado} 
                   onChange={(e) => setFilters({...filters, estado: e.target.value})}
-                  className="bg-transparent font-semibold text-indigo-600 dark:text-indigo-400 focus:outline-none cursor-pointer"
+                  className="bg-transparent dark:bg-slate-900 font-semibold text-indigo-600 dark:text-indigo-400 focus:outline-none cursor-pointer"
                 >
-                  <option value="Todos">Todos</option>
-                  <option value="Elegible">Elegibles</option>
-                  <option value="Pendiente">Pendientes</option>
-                  <option value="No elegible">No elegibles</option>
+                  <option value="Todos" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">Todos</option>
+                  <option value="Elegible" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">Elegibles</option>
+                  <option value="Pendiente" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">Pendientes</option>
+                  <option value="No elegible" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">No elegibles</option>
                 </select>
               </div>
 
@@ -722,20 +758,30 @@ function evaluateStudent(s) {
                 <select 
                   value={filters.localidad} 
                   onChange={(e) => setFilters({...filters, localidad: e.target.value})}
-                  className="bg-transparent font-semibold text-indigo-600 dark:text-indigo-400 focus:outline-none cursor-pointer"
+                  className="bg-transparent dark:bg-slate-900 font-semibold text-indigo-600 dark:text-indigo-400 focus:outline-none cursor-pointer"
                 >
-                  {uniqueLocalities.map(l => <option key={l} value={l}>{l}</option>)}
+                  {uniqueLocalities.map(l => <option key={l} value={l} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">{l}</option>)}
                 </select>
               </div>
             </div>
           </div>
 
+          {/* 4 INTERACTIVE KPI CARDS */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             
-            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-emerald-500/50 transition">
+            <div 
+              onClick={() => {
+                setActiveTab('requisitos');
+                setFilters(prev => ({ ...prev, estado: 'Elegible' }));
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setActiveTab('requisitos'); setFilters(prev => ({ ...prev, estado: 'Elegible' })); } }}
+              className="cursor-pointer bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-emerald-500 hover:shadow-md transition active:scale-[0.99]"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Estudiantes Elegibles</span>
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <Icon name="checkCircle" className="w-5 h-5" />
                 </div>
               </div>
@@ -748,13 +794,27 @@ function evaluateStudent(s) {
                   <span>+14% vs previa</span>
                 </div>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Cumplen 100% requisitos</p>
+              <div className="flex items-center justify-between mt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Cumplen 100% requisitos</p>
+                <span className="text-[11px] font-semibold text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity flex items-center">
+                  Ver lista <Icon name="chevronRight" className="w-3 h-3 ml-0.5" />
+                </span>
+              </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-amber-500/50 transition">
+            <div 
+              onClick={() => {
+                setActiveTab('solicitudes');
+                setFilters(prev => ({ ...prev, estado: 'Pendiente' }));
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setActiveTab('solicitudes'); setFilters(prev => ({ ...prev, estado: 'Pendiente' })); } }}
+              className="cursor-pointer bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-amber-500 hover:shadow-md transition active:scale-[0.99]"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Solicitudes Pendientes</span>
-                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <Icon name="clock" className="w-5 h-5" />
                 </div>
               </div>
@@ -766,13 +826,26 @@ function evaluateStudent(s) {
                   <span>En revisión</span>
                 </div>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Requieren validación</p>
+              <div className="flex items-center justify-between mt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Requieren validación</p>
+                <span className="text-[11px] font-semibold text-amber-600 opacity-0 group-hover:opacity-100 transition-opacity flex items-center">
+                  Revisar <Icon name="chevronRight" className="w-3 h-3 ml-0.5" />
+                </span>
+              </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-indigo-500/50 transition">
+            <div 
+              onClick={() => {
+                setActiveTab('asignaciones');
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setActiveTab('asignaciones'); } }}
+              className="cursor-pointer bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-indigo-500 hover:shadow-md transition active:scale-[0.99]"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Prácticas Asignadas</span>
-                <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <Icon name="briefcase" className="w-5 h-5" />
                 </div>
               </div>
@@ -782,16 +855,30 @@ function evaluateStudent(s) {
                 </div>
                 <div className="flex items-center space-x-1 text-xs font-medium text-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-full">
                   <Icon name="trendingUp" className="w-3 h-3" />
-                  <span>Activas 2026-I</span>
+                  <span>Activas {systemConfig.periodoActivo.split(' ')[0]}</span>
                 </div>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Con tutor asignado</p>
+              <div className="flex items-center justify-between mt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Con tutor asignado</p>
+                <span className="text-[11px] font-semibold text-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity flex items-center">
+                  Ver activas <Icon name="chevronRight" className="w-3 h-3 ml-0.5" />
+                </span>
+              </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-rose-500/50 transition">
+            <div 
+              onClick={() => {
+                setActiveTab('requisitos');
+                setFilters(prev => ({ ...prev, estado: 'No elegible' }));
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setActiveTab('requisitos'); setFilters(prev => ({ ...prev, estado: 'No elegible' })); } }}
+              className="cursor-pointer bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm relative overflow-hidden group hover:border-rose-500 hover:shadow-md transition active:scale-[0.99]"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Estudiantes No Elegibles</span>
-                <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center group-hover:scale-105 transition-transform">
                   <Icon name="xCircle" className="w-5 h-5" />
                 </div>
               </div>
@@ -803,19 +890,26 @@ function evaluateStudent(s) {
                   <span>Con observaciones</span>
                 </div>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Faltan requisitos críticos</p>
+              <div className="flex items-center justify-between mt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Faltan requisitos críticos</p>
+                <span className="text-[11px] font-semibold text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity flex items-center">
+                  Auditar <Icon name="chevronRight" className="w-3 h-3 ml-0.5" />
+                </span>
+              </div>
             </div>
 
           </div>
 
+          {/* VIEW: RESUMEN */}
           {activeTab === 'resumen' && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              
               <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm lg:col-span-2 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">Estudiantes Elegibles por Carrera</h3>
-                    <span className="text-xs font-medium text-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 rounded-lg">Periodo 2026-I</span>
+                    <span className="text-xs font-medium text-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 rounded-lg">
+                      Periodo {systemConfig.periodoActivo.split(' ')[0]}
+                    </span>
                   </div>
                   <p className="text-xs text-slate-500 mb-6">Comparativa de candidatos listos para pasantía profesional según su programa de estudios.</p>
                 </div>
@@ -867,13 +961,13 @@ function evaluateStudent(s) {
                 </div>
 
                 <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
-                  <span className="text-xs text-slate-400">Total evaluados: 20 estudiantes</span>
+                  <span className="text-xs text-slate-400">Total evaluados: {students.length} estudiantes</span>
                 </div>
               </div>
-
             </div>
           )}
 
+          {/* VIEW: ESTUDIANTES */}
           {activeTab === 'estudiantes' && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
               <div className="p-5 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -965,6 +1059,7 @@ function evaluateStudent(s) {
             </div>
           )}
 
+          {/* VIEW: VERIFICACIÓN DE REQUISITOS */}
           {activeTab === 'requisitos' && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
               <div className="p-5 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1013,8 +1108,8 @@ function evaluateStudent(s) {
                       </th>
                       <th className="py-3 px-4">Estudiante</th>
                       <th className="py-3 px-4">Carrera</th>
-                      <th className="py-3 px-4">Promedio (≥12)</th>
-                      <th className="py-3 px-4">% Materias (≥50%)</th>
+                      <th className="py-3 px-4">Promedio (≥{systemConfig.minPromedio})</th>
+                      <th className="py-3 px-4">% Materias (≥{systemConfig.minPorcentaje}%)</th>
                       <th className="py-3 px-4">Serv. Com. I y II</th>
                       <th className="py-3 px-4">Exoneración / Loc.</th>
                       <th className="py-3 px-4">Estado Elegibilidad</th>
@@ -1052,7 +1147,7 @@ function evaluateStudent(s) {
                             <p className="font-medium text-slate-800 dark:text-slate-200">{s.carrera}</p>
                           </td>
                           <td className="py-3 px-4">
-                            <span className={`font-bold ${s.promedio >= 12 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                            <span className={`font-bold ${s.promedio >= systemConfig.minPromedio ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
                               {s.promedio} pts
                             </span>
                           </td>
@@ -1060,7 +1155,7 @@ function evaluateStudent(s) {
                             <div className="flex items-center space-x-2">
                               <span className="font-semibold">{s.porcentajeMaterias}%</span>
                               <div className="w-12 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                                <div className={`h-full ${s.porcentajeMaterias >= 50 ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${s.porcentajeMaterias}%` }} />
+                                <div className={`h-full ${s.porcentajeMaterias >= systemConfig.minPorcentaje ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${s.porcentajeMaterias}%` }} />
                               </div>
                             </div>
                           </td>
@@ -1126,10 +1221,10 @@ function evaluateStudent(s) {
                   </tbody>
                 </table>
               </div>
-
             </div>
           )}
 
+          {/* VIEW: SOLICITUDES */}
           {activeTab === 'solicitudes' && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
               <div className="p-5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
@@ -1189,6 +1284,7 @@ function evaluateStudent(s) {
             </div>
           )}
 
+          {/* VIEW: EMPRESAS */}
           {activeTab === 'empresas' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1230,6 +1326,7 @@ function evaluateStudent(s) {
             </div>
           )}
 
+          {/* VIEW: ASIGNACIONES */}
           {activeTab === 'asignaciones' && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
               <div className="p-5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
@@ -1276,6 +1373,7 @@ function evaluateStudent(s) {
             </div>
           )}
 
+          {/* VIEW: DOCUMENTOS */}
           {activeTab === 'documentos' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {INITIAL_DOCUMENTS.map((doc) => (
@@ -1303,13 +1401,16 @@ function evaluateStudent(s) {
             </div>
           )}
 
+          {/* VIEW: REPORTES */}
           {activeTab === 'reportes' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Tasa de Elegibilidad</span>
-                  <p className="text-3xl font-extrabold text-slate-900 dark:text-white mt-2">75.0%</p>
-                  <p className="text-xs text-emerald-600 font-semibold mt-1">15 de 20 candidatos cumplen todos los requisitos</p>
+                  <p className="text-3xl font-extrabold text-slate-900 dark:text-white mt-2">
+                    {((kpis.elegibles / students.length) * 100).toFixed(1)}%
+                  </p>
+                  <p className="text-xs text-emerald-600 font-semibold mt-1">{kpis.elegibles} de {students.length} candidatos cumplen todos los requisitos</p>
                 </div>
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 rounded-2xl shadow-sm">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Promedio General Ponderado</span>
@@ -1331,7 +1432,7 @@ function evaluateStudent(s) {
                     className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left"
                   >
                     <div>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-white">Reporte de Asignaciones Periodo 2026-I</h4>
+                      <h4 className="font-bold text-xs text-slate-900 dark:text-white">Reporte de Asignaciones Periodo {systemConfig.periodoActivo.split(' ')[0]}</h4>
                       <p className="text-[11px] text-slate-400 mt-0.5">Incluye tutores empresariales y académicos asignados</p>
                     </div>
                     <Icon name="download" className="w-5 h-5 text-indigo-600" />
@@ -1351,53 +1452,209 @@ function evaluateStudent(s) {
             </div>
           )}
 
+          {/* VIEW: CONFIGURACIÓN */}
           {activeTab === 'configuracion' && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-6">
-              <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base">Parámetros del Motor de Elegibilidad</h3>
-                <p className="text-xs text-slate-400 mt-0.5">Configuración de criterios automáticos de aprobación de prácticas</p>
-              </div>
-
-              <div className="space-y-4 max-w-xl">
-                <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              
+              {/* Reglas del Motor Académico */}
+              <div className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-6">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
                   <div>
-                    <p className="font-semibold text-xs text-slate-900 dark:text-white">Porcentaje mínimo de materias aprobadas</p>
-                    <p className="text-[11px] text-slate-400">Requisito obligatorio para postulaciones</p>
+                    <h3 className="font-bold text-slate-900 dark:text-white text-base">Parámetros del Motor de Elegibilidad</h3>
+                    <p className="text-xs text-slate-400 mt-0.5">Los cambios recalcularán automáticamente el estado de todos los estudiantes en tiempo real</p>
                   </div>
-                  <span className="font-bold text-indigo-600 dark:text-indigo-400 text-sm">50%</span>
-                </div>
-
-                <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
-                  <div>
-                    <p className="font-semibold text-xs text-slate-900 dark:text-white">Promedio mínimo ponderado</p>
-                    <p className="text-[11px] text-slate-400">Escala de calificación de 0 a 20 puntos</p>
-                  </div>
-                  <span className="font-bold text-indigo-600 dark:text-indigo-400 text-sm">12.0 pts</span>
-                </div>
-
-                <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
-                  <div>
-                    <p className="font-semibold text-xs text-slate-900 dark:text-white">Exigir Servicio Comunitario Fase I y II</p>
-                    <p className="text-[11px] text-slate-400">Validación obligatoria por ley universitaria</p>
-                  </div>
-                  <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 rounded-lg text-xs font-bold">Activo</span>
-                </div>
-
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-                  <button 
-                    onClick={() => showToast("Configuración guardada correctamente.")}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition"
+                  <button
+                    onClick={() => {
+                      setSystemConfig({
+                        minPorcentaje: 50,
+                        minPromedio: 12.0,
+                        requireServicioComunitario: true,
+                        requireExoneracion: true,
+                        requireLocalidad: true,
+                        requirePresencial: true,
+                        periodoActivo: '2026-I (Marzo - Julio)',
+                        notificacionesCorreo: true,
+                        autoBloqueoNoElegibles: true
+                      });
+                      showToast("Valores reglamentarios restablecidos por defecto.");
+                    }}
+                    className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
                   >
-                    Guardar Cambios
+                    Restablecer valores
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-800">
+                    <label className="block font-semibold text-xs text-slate-900 dark:text-white mb-1">
+                      Porcentaje mínimo de materias aprobadas
+                    </label>
+                    <p className="text-[11px] text-slate-400 mb-3">Rango permitido: 30% a 90%</p>
+                    <div className="flex items-center space-x-3">
+                      <input 
+                        type="range" 
+                        min="30" 
+                        max="90" 
+                        step="5"
+                        value={systemConfig.minPorcentaje}
+                        onChange={(e) => setSystemConfig({...systemConfig, minPorcentaje: Number(e.target.value)})}
+                        className="flex-1 accent-indigo-600 cursor-pointer"
+                      />
+                      <span className="font-bold text-indigo-600 dark:text-indigo-400 text-sm w-12 text-right">{systemConfig.minPorcentaje}%</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-800">
+                    <label className="block font-semibold text-xs text-slate-900 dark:text-white mb-1">
+                      Promedio mínimo ponderado (0 - 20 pts)
+                    </label>
+                    <p className="text-[11px] text-slate-400 mb-3">Nota mínima aprobatoria exigida</p>
+                    <div className="flex items-center space-x-3">
+                      <input 
+                        type="number" 
+                        min="10" 
+                        max="19" 
+                        step="0.5"
+                        value={systemConfig.minPromedio}
+                        onChange={(e) => setSystemConfig({...systemConfig, minPromedio: Math.min(20, Math.max(10, Number(e.target.value)))})}
+                        className="w-24 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-bold text-indigo-600 dark:text-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <span className="text-xs text-slate-500">puntos</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Reglas Administrativas Obligatorias</h4>
+                  
+                  {[
+                    { key: 'requireServicioComunitario', title: 'Exigir Servicio Comunitario Fase I y II', desc: 'Valida aprobación de ambas fases según Ley de Servicio Comunitario' },
+                    { key: 'requireExoneracion', title: 'Exigir Constancia de Exoneración (Traslados)', desc: 'Obligatorio para estudiantes provenientes de otras universidades' },
+                    { key: 'requireLocalidad', title: 'Validar Localidad Geográfica Universitaria', desc: 'Restringe asignación a municipios dentro de la jurisdicción' },
+                    { key: 'requirePresencial', title: 'Exigir Modalidad Presencial', desc: 'Filtra postulantes inscritos bajo régimen presencial activo' }
+                  ].map((rule) => (
+                    <div key={rule.key} className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/50 dark:border-slate-800">
+                      <div className="pr-4">
+                        <p className="font-semibold text-xs text-slate-900 dark:text-white">{rule.title}</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">{rule.desc}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={systemConfig[rule.key]}
+                        onClick={() => setSystemConfig({...systemConfig, [rule.key]: !systemConfig[rule.key]})}
+                        className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                          systemConfig[rule.key] ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                            systemConfig[rule.key] ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                  <span className="text-xs text-slate-400">
+                    Elegibles actuales con esta configuración: <strong className="text-emerald-600 dark:text-emerald-400">{kpis.elegibles} de {students.length}</strong>
+                  </span>
+                  <button 
+                    onClick={() => showToast("Parámetros aplicados y guardados en el sistema.")}
+                    className="px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
+                  >
+                    Aplicar y Guardar
                   </button>
                 </div>
               </div>
+
+              {/* Preferencias Generales y Accesibilidad */}
+              <div className="space-y-6">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-4">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm border-b border-slate-100 dark:border-slate-800 pb-3">
+                    Período Académico y Gestión
+                  </h3>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Período Lectivo Activo
+                    </label>
+                    <select 
+                      value={systemConfig.periodoActivo}
+                      onChange={(e) => setSystemConfig({...systemConfig, periodoActivo: e.target.value})}
+                      className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="2026-I (Marzo - Julio)">2026-I (Marzo - Julio)</option>
+                      <option value="2026-II (Septiembre - Enero)">2026-II (Septiembre - Enero)</option>
+                      <option value="2026-INT (Intensivo Vacacional)">2026-INT (Intensivo Vacacional)</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2">
+                    <div>
+                      <p className="font-semibold text-xs text-slate-900 dark:text-white">Notificaciones por correo</p>
+                      <p className="text-[11px] text-slate-400">Avisar al estudiante al asignar tutor</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSystemConfig({...systemConfig, notificacionesCorreo: !systemConfig.notificacionesCorreo})}
+                      className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                        systemConfig.notificacionesCorreo ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${systemConfig.notificacionesCorreo ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 rounded-2xl shadow-sm space-y-4">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm border-b border-slate-100 dark:border-slate-800 pb-3">
+                    Apariencia y Accesibilidad
+                  </h3>
+
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-semibold text-xs text-slate-900 dark:text-white">Tema Oscuro</p>
+                      <p className="text-[11px] text-slate-400">Reduce fatiga visual en jornadas largas</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDarkMode(!darkMode)}
+                      className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                        darkMode ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${darkMode ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2">
+                    <div>
+                      <p className="font-semibold text-xs text-slate-900 dark:text-white">Reducir animaciones</p>
+                      <p className="text-[11px] text-slate-400">Desactiva transiciones y efectos visuales</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReducedMotion(!reducedMotion)}
+                      className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                        reducedMotion ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${reducedMotion ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
             </div>
           )}
 
         </main>
       </div>
 
+      {/* DRAWER: EXPEDIENTE DEL ESTUDIANTE */}
       {activeDrawerStudent && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex justify-end">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full shadow-2xl p-6 overflow-y-auto flex flex-col justify-between border-l border-slate-200 dark:border-slate-800 animate-in slide-in-from-right duration-200">
@@ -1436,13 +1693,13 @@ function evaluateStudent(s) {
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Verificación de 7 Reglas Automáticas</h4>
                   <div className="space-y-2 text-xs">
                     {[
-                      { label: '≥ 50% de materias aprobadas', passed: activeDrawerStudent.porcentajeMaterias >= 50 },
-                      { label: 'Promedio académico ≥ 12.0', passed: activeDrawerStudent.promedio >= 12 },
-                      { label: 'Servicio Comunitario Fase I', passed: activeDrawerStudent.servicioComunitario1 },
-                      { label: 'Servicio Comunitario Fase II', passed: activeDrawerStudent.servicioComunitario2 },
-                      { label: 'Exoneración registrada (si aplica)', passed: activeDrawerStudent.universidadOrigen === 'Universidad Local' || activeDrawerStudent.exoneracionAprobada },
-                      { label: 'Residencia en localidad universitaria', passed: ['Cabimas', 'Ciudad Ojeda', 'Lagunillas', 'Tía Juana', 'Maracaibo'].includes(activeDrawerStudent.localidad) },
-                      { label: 'Modalidad presencial confirmada', passed: activeDrawerStudent.modalidad === 'Presencial' },
+                      { label: `≥ ${systemConfig.minPorcentaje}% de materias aprobadas`, passed: activeDrawerStudent.porcentajeMaterias >= systemConfig.minPorcentaje },
+                      { label: `Promedio académico ≥ ${systemConfig.minPromedio}`, passed: activeDrawerStudent.promedio >= systemConfig.minPromedio },
+                      { label: 'Servicio Comunitario Fase I', passed: !systemConfig.requireServicioComunitario || activeDrawerStudent.servicioComunitario1 },
+                      { label: 'Servicio Comunitario Fase II', passed: !systemConfig.requireServicioComunitario || activeDrawerStudent.servicioComunitario2 },
+                      { label: 'Exoneración registrada (si aplica)', passed: !systemConfig.requireExoneracion || activeDrawerStudent.universidadOrigen === 'Universidad Local' || activeDrawerStudent.exoneracionAprobada },
+                      { label: 'Residencia en localidad universitaria', passed: !systemConfig.requireLocalidad || ['Cabimas', 'Ciudad Ojeda', 'Lagunillas', 'Tía Juana', 'Maracaibo'].includes(activeDrawerStudent.localidad) },
+                      { label: 'Modalidad presencial confirmada', passed: !systemConfig.requirePresencial || activeDrawerStudent.modalidad === 'Presencial' },
                     ].map((rule, idx) => (
                       <div key={idx} className="flex items-center justify-between p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
                         <span className="text-slate-700 dark:text-slate-300">{rule.label}</span>
@@ -1479,6 +1736,7 @@ function evaluateStudent(s) {
         </div>
       )}
 
+      {/* MODAL: ASIGNAR PRÁCTICA */}
       {isAssignModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
@@ -1501,21 +1759,21 @@ function evaluateStudent(s) {
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Empresa / Centro de Práctica</label>
-                <select className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500">
-                  {COMPANIES.map(c => <option key={c.id} value={c.name}>{c.name} — {c.location} ({c.sector})</option>)}
+                <select className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500">
+                  {COMPANIES.map(c => <option key={c.id} value={c.name} className="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100">{c.name} — {c.location} ({c.sector})</option>)}
                 </select>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Tutor Académico</label>
-                  <select className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm">
-                    {TUTORS.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                  <select className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100">
+                    {TUTORS.map(t => <option key={t.id} value={t.name} className="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100">{t.name}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Período Académico</label>
-                  <input type="text" disabled value="2026-I (Marzo - Julio)" className="w-full p-3 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-500 cursor-not-allowed" />
+                  <input type="text" disabled value={systemConfig.periodoActivo} className="w-full p-3 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-500 cursor-not-allowed" />
                 </div>
               </div>
 
@@ -1548,6 +1806,7 @@ function evaluateStudent(s) {
         </div>
       )}
 
+      </div>
     </div>
   );
 }
